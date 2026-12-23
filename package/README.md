@@ -1,57 +1,66 @@
-# CAMELS kernel transfer: how to run it
+# CAMELS galaxy relations
 
-Read `camels_kernel_transfer_v2.pdf` for the method. You need Python, numpy, and whatever you use to train a small network. No raw simulation data is needed.
+Ten galaxy relations at z=0, measured in four CAMELS codes (L25n256): IllustrisTNG, SIMBA, Astrid, Swift-EAGLE. Each code has 1000 LH runs and 27 CV runs. Needs only numpy.
 
-## What is in the package
+IllustrisTNG is the pre-training code, used for f*. The other three codes x 10 relations are the 30 tasks.
 
-- `data/`: ten galaxy relations measured in four simulation codes, plus noise levels and train/validation splits
-- `load_tasks.py`: returns each task as arrays, and contains the kernel and the predictor
-- `python load_tasks.py`: run this first. It should print 30 lines, one per task.
+Run `python load_tasks.py` as a check. It should print 30 lines.
 
-A **task** is one relation in one code: 3 codes (SIMBA, Astrid, Swift-EAGLE) x 10 relations = 30. The fourth code, IllustrisTNG, is only for pre-training.
+## Relations
+
+Each relation is measured in 5 equal bins of log10 mass (Msun/h).
+
+| key | family | mass axis, range | value |
+|---|---|---|---|
+| shmr | stars | M200, 11.0-12.0 | median log(Mstar_central / M200) |
+| smf | stars | Mstar, 8.5-9.75 | 2 sqrt(N + 3/8), N = galaxies in bin |
+| sfr | stars | Mstar, 8.5-9.75 | log(mean SFR + 1e-4) |
+| fgas_halo | gas | M200, 11.0-12.0 | median Mgas / Mtot of the halo |
+| gas_to_star | gas | Mstar, 8.5-9.75 | median log(Mgas / Mstar), floored at -3 |
+| zstar | metals | Mstar, 8.5-9.75 | median log stellar metallicity |
+| zgas | metals | Mstar, 8.5-9.75 | median log gas metallicity |
+| mbh | black_holes | Mstar, 9.25-10.25 | median log MBH [Msun/h] |
+| rstar | structure | Mstar, 8.5-9.75 | median log stellar half-mass radius [ckpc/h] |
+| vmax | structure | Mstar, 8.5-9.75 | median log Vmax [km/s] |
+
+A bin with fewer than 3 objects is NaN (except smf). This is under 4% of LH runs per bin, except mbh in Astrid, where it reaches 16% in the top bin.
+
+## Files
+
+`data/<code>.npz`
+
+| array | shape | |
+|---|---|---|
+| `LH_id` | (1000,) | run index |
+| `LH_theta` | (1000, 6) | Omega_m, sigma_8, A_SN1, A_SN2, A_AGN1, A_AGN2, raw values |
+| `CV_id` | (27,) | run index |
+| `LH_<key>`, `CV_<key>` | (1000, 5), (27, 5) | relation value per mass bin |
+| `LH_<key>_count`, `CV_<key>_count` | (1000, 5), (27, 5) | objects per bin |
+
+`data/meta.npz`
+
+| array | shape | |
+|---|---|---|
+| `<key>_edges` | (6,) | log10 mass bin edges |
+| `<key>_sigma` | (5,) | cosmic variance per bin, from the CV runs pooled over codes |
+| `<key>_R` | (5, 5) | correlation between bins, off-diagonals shrunk by 0.9 |
+
+`data/splits.npz`
+
+| array | shape | |
+|---|---|---|
+| `SIMBA`, `Astrid`, `Swift-EAGLE` | (5, 10, 100) | row indices into the LH arrays: [assignment, relation, run]. Each assignment is a permutation of the 1000 runs, so relations use disjoint runs. |
+
+## Loader
 
 ```python
 from load_tasks import *
-X, y = load_pretrain("shmr")                    # TNG data for f*
-t = load_task("SIMBA", "shmr", n=10)            # keys: X, y, Sigma, Xv, yv
-yhat = predict(t, fstar, a, ell, ell_u)         # posterior mean at Xv
+X, y = load_pretrain("shmr")                     # all TNG runs, for f*
+t = load_task("SIMBA", "shmr", n=10, assignment=0)
+yhat = predict(t, fstar, a, ell, ell_u)          # posterior mean at t["Xv"]
 ```
 
-`X` has 7 columns: six scaled parameters, then mass in [0,1]. Each simulation gives up to 5 rows, one per mass bin. `y` is already divided by the cosmic variance, so noise has variance 1 and correlation `Sigma`.
-
-## Step 1: train f*
-
-For each relation, train a small network on `load_pretrain(relation)`: 7 inputs, 1 output, squared loss. A 2 x 64 MLP is a reasonable start. Choose the stopping point on held-out TNG *simulations*, not held-out rows. Then freeze it.
-
-## Step 2: meta-learn the kernel
-
-Learn 8 numbers, optimized as logs: `a`, `ell` (6 values), `ell_u`. Leave `tau` at its default.
-
-Minimize the mean over training tasks of `mean((yv - predict(...))**2)`. Do this separately for each n. Try several starting points.
-
-## Step 3: evaluate on held-out tasks
-
-Hold out in two ways:
-- **New relations:** one family at a time, in all codes (`FAMILY` in `load_tasks.py`)
-- **New code:** one code at a time, all relations
-
-Never use a held-out task's `yv` to choose anything. Compare, at n = 10, 20, 40, 80:
-
-1. `f*` plus offset only (`a = 0`)
-2. Default kernel (`a = 1`, all length scales 1)
-3. Kernel tuned on each task's own `X, y`, by cross-validation over simulations
-4. Meta-learned kernel
-
-Repeat for `assignment` = 0 to 4 and average.
-
-## Order of work
-
-1. **Start small:** `shmr`, `fgas_halo`, `sfr`, `mbh` in all three codes, at n = 10 and 20. Report the fitted `a` for each task on its own, and the four methods above. **Send this to Matt before continuing.**
-2. All ten relations and all n.
-3. Loss against the number of training tasks T: use random subsets of the training tasks, one curve per n. Subtract the loss of the best kernel fitted directly to the test tasks.
-
-## What to send back
-
-- `results.csv`: `split, held_out, code, relation, n, T, assignment, method, loss`, one row per test task
-- `kernels.csv`: the 8 learned values for each split, n, T and assignment
-- The code
+- `X` (rows, 7): six scaled parameters, then mass u in [0, 1]. One row per simulation and mass bin; NaN bins are dropped, so rows <= 5 x simulations.
+- `y` (rows,): relation value divided by `sigma`, so the noise has unit variance.
+- `load_task` returns `X, y, Sigma` from the first `n` runs of the split (n <= 80) and `Xv, yv` from the last 20. `Sigma` is the noise correlation of the training rows.
+- `RELATIONS`, `CODES` and `FAMILY` list the keys, the task codes and the family of each relation.
