@@ -2,7 +2,7 @@
 
 The ten relations at z=0, measured in the 27 CV runs of each code. The CV runs share the fiducial parameters and differ only in initial conditions, so the points are the median over runs in each mass bin and the error bars (16-84%) are cosmic variance. That scatter is the noise level `y` is divided by in the package. Masses are in Msun/h, logs are log10.
 
-A task is one relation in one code, i.e. one coloured curve here plus how it moves with the six parameters. TNG (blue) is the pre-training code, so what the kernel has to model for the other three codes is their departure from the blue curve. These plots only show that departure at the fiducial point. The parameter dependence is in the LH runs and isn't plotted yet.
+A task is one relation in one code, i.e. one coloured curve here plus how it moves with the six parameters. TNG (blue) is the pre-training code, so what the kernel has to model for the other three codes is their departure from the blue curve. These plots only show that departure at the fiducial point. The parameter dependence is in the LH runs; the last section shows it for one relation.
 
 ## Stars
 
@@ -53,6 +53,14 @@ Stellar half-mass radius, median log in ckpc/h:
 Maximum circular velocity, median log in km/s:
 
 ![vmax](figures/vmax.png)
+
+## Dependence on the parameters
+
+The stellar-to-halo mass ratio in TNG, from its 1000 LH runs. Each panel splits the runs into five equal-count bins of one parameter (light to dark is low to high) and plots the median curve in each. The other five parameters vary freely within a bin.
+
+![shmr vs theta in TNG](figures/shmr_vs_theta_IllustrisTNG.png)
+
+A_SN1 has the largest effect, lowering the ratio by more than a dex across its range at all masses. Omega_m also lowers it, most of all in the lowest bin. A_SN2 changes the slope and not just the level: the curves cross near 10^11.3. sigma_8 has a small effect and the two AGN parameters almost none at these halo masses.
 
 ## Notes
 

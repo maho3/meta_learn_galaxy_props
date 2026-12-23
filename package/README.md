@@ -25,33 +25,7 @@ Each relation is measured in 5 equal bins of log10 mass (Msun/h).
 
 A bin with fewer than 3 objects is NaN (except smf). This is under 4% of LH runs per bin, except mbh in Astrid, where it reaches 16% in the top bin.
 
-## Files
-
-`data/<code>.npz`
-
-| array | shape | |
-|---|---|---|
-| `LH_id` | (1000,) | run index |
-| `LH_theta` | (1000, 6) | Omega_m, sigma_8, A_SN1, A_SN2, A_AGN1, A_AGN2, raw values |
-| `CV_id` | (27,) | run index |
-| `LH_<key>`, `CV_<key>` | (1000, 5), (27, 5) | relation value per mass bin |
-| `LH_<key>_count`, `CV_<key>_count` | (1000, 5), (27, 5) | objects per bin |
-
-`data/meta.npz`
-
-| array | shape | |
-|---|---|---|
-| `<key>_edges` | (6,) | log10 mass bin edges |
-| `<key>_sigma` | (5,) | cosmic variance per bin, from the CV runs pooled over codes |
-| `<key>_R` | (5, 5) | correlation between bins, off-diagonals shrunk by 0.9 |
-
-`data/splits.npz`
-
-| array | shape | |
-|---|---|---|
-| `SIMBA`, `Astrid`, `Swift-EAGLE` | (5, 10, 100) | row indices into the LH arrays: [assignment, relation, run]. Each assignment is a permutation of the 1000 runs, so relations use disjoint runs. |
-
-## Loader
+## Loading
 
 ```python
 from load_tasks import *
@@ -60,7 +34,26 @@ t = load_task("SIMBA", "shmr", n=10, assignment=0)
 yhat = predict(t, fstar, a, ell, ell_u)          # posterior mean at t["Xv"]
 ```
 
-- `X` (rows, 7): six scaled parameters, then mass u in [0, 1]. One row per simulation and mass bin; NaN bins are dropped, so rows <= 5 x simulations.
-- `y` (rows,): relation value divided by `sigma`, so the noise has unit variance.
-- `load_task` returns `X, y, Sigma` from the first `n` runs of the split (n <= 80) and `Xv, yv` from the last 20. `Sigma` is the noise correlation of the training rows.
-- `RELATIONS`, `CODES` and `FAMILY` list the keys, the task codes and the family of each relation.
+Every simulation gives one row per mass bin, so N simulations give up to 5N rows. NaN bins are dropped, so there can be fewer.
+
+`load_pretrain(rel)` returns all 1000 TNG runs:
+
+| output | shape | meaning |
+|---|---|---|
+| `X` | (rows, 7), rows <= 5000 | six scaled parameters (Omega_m, sigma_8, log2 of A_SN1, A_SN2, A_AGN1, A_AGN2), then mass u in [0, 1] across the relation's range |
+| `y` | (rows,) | relation value divided by the cosmic variance of its bin, so the noise has unit variance |
+
+`load_task(code, rel, n, assignment)` returns a dict for one task, with `n` training simulations (1 to 80) and 20 validation simulations. `assignment` (0 to 4) picks one of five random splits; different relations use disjoint simulations.
+
+| key | shape | meaning |
+|---|---|---|
+| `X` | (rows, 7), rows <= 5n | training inputs, same columns as above |
+| `y` | (rows,) | training targets, in units of cosmic variance |
+| `Sigma` | (rows, rows) | noise correlation of `y`: block diagonal, one block per simulation, unit diagonal |
+| `Xv` | (rows_v, 7), rows_v <= 100 | validation inputs |
+| `yv` | (rows_v,) | validation targets |
+| `code`, `relation`, `family` | str | task labels |
+
+`predict(task, fstar, a, ell, ell_u)` returns the posterior mean at `Xv`, shape (rows_v,). `fstar` maps an (rows, 7) array to (rows,).
+
+`RELATIONS`, `CODES` and `FAMILY` list the relation keys, the three task codes and the family of each relation.
